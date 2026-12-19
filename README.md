@@ -2,7 +2,7 @@
 ## API:
 ```
 /**
- * LPparticles.js (LinePosParticles.js)
+ * LinePosParticles.js (LPparticles.js)
  * Particle network with connecting lines.
  *
  * API:
@@ -13,7 +13,10 @@
  *
  * Options:
  *   color         - particle & line color.
- *                   Accepts '#00ffcc', 'rgb(0,255,204)', '0,255,204', 'rgba(...)'
+ *                   Accepts '#00ffcc', 'rgb(0,255,204)', '0,255,204', 'rgba(...)',
+ *                   or the special value 'rainbow' to enable rainbow mode.
+ *   rainbowSpeed  - rainbow color rotation speed, in full cycles per second
+ *                   (only used when color === 'rainbow'). Default 0.2 (~5s per cycle).
  *   minParticles  - minimum particle count          (default 25)
  *   maxParticles  - maximum particle count          (default 220)
  *   maxDistance   - max connection distance in px   (default 130)
