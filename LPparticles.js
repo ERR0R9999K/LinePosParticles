@@ -10,7 +10,10 @@
  *
  * Options:
  *   color         - particle & line color.
- *                   Accepts '#00ffcc', 'rgb(0,255,204)', '0,255,204', 'rgba(...)'
+ *                   Accepts '#00ffcc', 'rgb(0,255,204)', '0,255,204', 'rgba(...)',
+ *                   or the special value 'rainbow' to enable rainbow mode.
+ *   rainbowSpeed  - rainbow color rotation speed, in full cycles per second
+ *                   (only used when color === 'rainbow'). Default 0.2 (~5s per cycle).
  *   minParticles  - minimum particle count          (default 25)
  *   maxParticles  - maximum particle count          (default 220)
  *   maxDistance   - max connection distance in px   (default 130)
@@ -22,6 +25,16 @@
 
     // WeakMap: canvas element -> ParticleNetwork instance
     const instances = new WeakMap();
+
+    // Rainbow palette — 6 colors cycling infinitely (wraps last -> first).
+    const RAINBOW_COLORS = [
+        [255,   0,   0],   // #ff0000
+        [255, 128,   0],   // #ff8000
+        [255, 255,   0],   // #ffff00
+        [  0, 255,   0],   // #00ff00
+        [  0, 128, 255],   // #0080ff
+        [128,   0, 255]    // #8000ff
+    ];
 
     /** Normalize any color format to "r, g, b" (for use inside rgba(...)). */
     function parseColor(color) {
@@ -50,6 +63,15 @@
         return '255, 255, 255';
     }
 
+    /** Linear interpolation between two [r,g,b] colors. */
+    function lerpColor(a, b, t) {
+        return [
+            Math.round(a[0] + (b[0] - a[0]) * t),
+            Math.round(a[1] + (b[1] - a[1]) * t),
+            Math.round(a[2] + (b[2] - a[2]) * t)
+        ];
+    }
+
     /** Resolve selector / element / NodeList / array -> array of Elements. */
     function resolveElements(selector) {
         if (typeof selector === 'string') {
@@ -67,8 +89,23 @@
             this.canvas = canvas;
             this.ctx = canvas.getContext('2d');
 
-            // ---- options ----
-            this.color        = parseColor(options.color);
+            // ---- color / rainbow ----
+            const colorOpt = (options.color == null) ? null : String(options.color).trim();
+            this.rainbow = colorOpt !== null && colorOpt.toLowerCase() === 'rainbow';
+
+            if (this.rainbow) {
+                this.rainbowSpeed = (options.rainbowSpeed != null) ? Number(options.rainbowSpeed) : 0.2;
+                this.rainbowPos = 0;               // 0..1, full cycle
+                this.rainbowColor = '255, 0, 0';   // current interpolated rgb string
+                this._lastTime = null;
+                this.currentColor = this.rainbowColor;
+            } else {
+                this.rainbowSpeed = 0;
+                this.rainbowPos = 0;
+                this.currentColor = parseColor(options.color);
+            }
+
+            // ---- other options ----
             this.minParticles = (options.minParticles != null) ? options.minParticles : 25;
             this.maxParticles = (options.maxParticles != null) ? options.maxParticles : 220;
             this.maxDistance  = (options.maxDistance  != null) ? options.maxDistance  : 130;
@@ -105,6 +142,7 @@
 
         stop() {
             this.stopped = true;
+            this._lastTime = null; // reset rainbow timer for clean restart
             if (this.rafId !== null) {
                 cancelAnimationFrame(this.rafId);
                 this.rafId = null;
@@ -126,6 +164,19 @@
             this.stop();
             window.removeEventListener('resize', this._onResize);
             clearTimeout(this.resizeTimer);
+        }
+
+        /** Update this.rainbowColor from this.rainbowPos (0..1). */
+        _updateRainbowColor() {
+            const n = RAINBOW_COLORS.length;
+            const scaled = this.rainbowPos * n;
+            const idx = Math.floor(scaled) % n;
+            const nextIdx = (idx + 1) % n;
+            const t = scaled - Math.floor(scaled);
+
+            const c = lerpColor(RAINBOW_COLORS[idx], RAINBOW_COLORS[nextIdx], t);
+            this.rainbowColor = `${c[0]}, ${c[1]}, ${c[2]}`;
+            this.currentColor = this.rainbowColor;
         }
 
         onResize() {
@@ -192,9 +243,22 @@
                 return;
             }
 
+            // ---- rainbow color update (time-based) ----
+            if (this.rainbow) {
+                const now = performance.now();
+                if (this._lastTime == null) this._lastTime = now;
+                let dt = (now - this._lastTime) / 1000;
+                if (dt > 0.1) dt = 0.1; // clamp on tab-switch / long pauses
+                this._lastTime = now;
+
+                this.rainbowPos = (this.rainbowPos + this.rainbowSpeed * dt) % 1;
+                if (this.rainbowPos < 0) this.rainbowPos += 1; // safety for negative speeds
+                this._updateRainbowColor();
+            }
+
             this.ctx.clearRect(0, 0, this.width, this.height);
 
-            const c = this.color;
+            const c = this.currentColor;
             const particles = this.particles;
             const len = particles.length;
             const maxD = this.maxDistance;
@@ -242,10 +306,6 @@
 
     // ---- public library object ----
     const LPparticles = {
-        /**
-         * Apply particles to canvas(es) matched by selector.
-         * Replaces any existing instance on those canvases.
-         */
         apply(selector, options = {}) {
             const results = [];
             resolveElements(selector).forEach(canvas => {
@@ -261,7 +321,6 @@
             return results;
         },
 
-        /** Stop animation for canvas(es) matched by selector. */
         stop(selector) {
             resolveElements(selector).forEach(canvas => {
                 const inst = instances.get(canvas);
@@ -269,7 +328,6 @@
             });
         },
 
-        /** Resume animation for canvas(es) matched by selector. */
         start(selector) {
             resolveElements(selector).forEach(canvas => {
                 const inst = instances.get(canvas);
@@ -277,14 +335,12 @@
             });
         },
 
-        /** Get the first ParticleNetwork instance for a canvas. */
         get(selector) {
             const canvases = resolveElements(selector);
             return canvases.length ? (instances.get(canvases[0]) || null) : null;
         }
     };
 
-    // Expose both names
     global.LPparticles = LPparticles;
     global.LinePosParticles = LPparticles;
 
