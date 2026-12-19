@@ -1,8 +1,8 @@
-# LPparticles.js
+# LPparticles.js / LinePosParticles.js
 ## API:
 ```
 /**
- * LinePosParticles.js (LPparticles.js)
+ * LPparticles.js (LinePosParticles.js)
  * Particle network with connecting lines.
  *
  * API:
